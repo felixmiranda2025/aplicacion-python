@@ -1,0 +1,225 @@
+# Reemplaza las funciones generar_pdf y _generar_pdf_en_ruta con estas versiones corregidas:
+
+def generar_pdf(self):
+    if not hasattr(self, 'selected_cotizacion_id'):
+        messagebox.showerror("Error", "Seleccione una cotización")
+        return
+    cotizacion_id = self.selected_cotizacion_id
+
+    # Obtener datos completos
+    db = Database()
+    db.connect()
+    db.execute('''
+        SELECT c.*, p.nombre as proyecto_nombre, cl.nombre as cliente_nombre, 
+               cl.contacto, cl.direccion, cl.email
+        FROM cotizaciones c
+        JOIN proyectos p ON c.proyecto_id = p.id
+        JOIN clientes cl ON p.cliente_id = cl.id
+        WHERE c.id = ?
+    ''', (cotizacion_id,))
+    cab = db.fetchone()
+    if not cab:
+        db.close()
+        messagebox.showerror("Error", "No se encontró la cotización")
+        return
+    
+    # Obtener items
+    db.execute('''
+        SELECT descripcion, cantidad, precio_unitario, total
+        FROM items_cotizacion
+        WHERE cotizacion_id = ?
+    ''', (cotizacion_id,))
+    items = db.fetchall()
+    db.close()
+
+    # Solicitar ubicación para guardar el PDF
+    filename = filedialog.asksaveasfilename(
+        defaultextension=".pdf",
+        filetypes=[("PDF files", "*.pdf")],
+        initialfile=f"cotizacion_{cab[2]}.pdf"
+    )
+    if not filename:
+        return
+
+    # Crear PDF con FPDF - Versión corregida
+    pdf = FPDF()
+    pdf.add_page()  # Este es el método correcto en fpdf2
+    
+    # Configurar fuente
+    pdf.set_font('Arial', 'B', 16)
+    pdf.cell(190, 10, 'COTIZACIÓN', ln=True, align='C')
+    pdf.ln(5)
+
+    # Información de la cotización
+    pdf.set_font('Arial', '', 11)
+    pdf.cell(190, 6, f"Número: {cab[2]}", ln=True)
+    pdf.cell(190, 6, f"Fecha: {cab[3]}", ln=True)
+    pdf.cell(190, 6, f"Válida hasta: {cab[4]}", ln=True)
+    pdf.ln(5)
+
+    # Información del cliente
+    pdf.set_font('Arial', 'B', 12)
+    pdf.cell(190, 8, 'Cliente:', ln=True)
+    pdf.set_font('Arial', '', 11)
+    pdf.cell(190, 6, f"{cab[20]}", ln=True)  # cliente_nombre
+    pdf.cell(190, 6, f"Contacto: {cab[21] if cab[21] else 'No especificado'}", ln=True)
+    pdf.cell(190, 6, f"Dirección: {cab[22] if cab[22] else 'No especificado'}", ln=True)
+    pdf.cell(190, 6, f"Email: {cab[23] if cab[23] else 'No especificado'}", ln=True)
+    pdf.ln(5)
+
+    # Alcance técnico
+    pdf.set_font('Arial', 'B', 12)
+    pdf.cell(190, 8, 'Alcance Técnico:', ln=True)
+    pdf.set_font('Arial', '', 11)
+    pdf.multi_cell(190, 5, cab[5] if cab[5] else "No especificado")
+    pdf.ln(5)
+
+    # Tabla de items
+    pdf.set_font('Arial', 'B', 12)
+    pdf.cell(190, 8, 'Detalle de Precios:', ln=True)
+    pdf.ln(2)
+
+    # Encabezados de tabla
+    pdf.set_font('Arial', 'B', 10)
+    col_widths = [80, 20, 40, 40]
+    pdf.cell(col_widths[0], 7, 'Descripción', border=1, align='C')
+    pdf.cell(col_widths[1], 7, 'Cant.', border=1, align='C')
+    pdf.cell(col_widths[2], 7, 'P. Unitario (USD)', border=1, align='C')
+    pdf.cell(col_widths[3], 7, 'Total (USD)', border=1, align='C')
+    pdf.ln()
+
+    # Items
+    pdf.set_font('Arial', '', 9)
+    for it in items:
+        # Manejar descripción larga
+        desc = it[0][:40] + '...' if len(it[0]) > 40 else it[0]
+        pdf.cell(col_widths[0], 6, desc, border=1)
+        pdf.cell(col_widths[1], 6, str(it[1]), border=1, align='C')
+        pdf.cell(col_widths[2], 6, f"${it[2]:,.2f}", border=1, align='R')
+        pdf.cell(col_widths[3], 6, f"${it[3]:,.2f}", border=1, align='R')
+        pdf.ln()
+
+    pdf.ln(5)
+    
+    # Total
+    pdf.set_font('Arial', 'B', 12)
+    pdf.cell(190, 8, f"TOTAL: ${cab[17]:,.2f} USD", ln=True, align='R')
+    pdf.ln(5)
+
+    # Condiciones
+    pdf.set_font('Arial', 'B', 10)
+    pdf.cell(190, 6, 'Condiciones de Entrega y Pago:', ln=True)
+    pdf.set_font('Arial', '', 9)
+    pdf.multi_cell(190, 5, cab[9] if cab[9] else "No especificado")
+    pdf.ln(2)
+
+    pdf.set_font('Arial', 'B', 10)
+    pdf.cell(190, 6, 'Garantía:', ln=True)
+    pdf.set_font('Arial', '', 9)
+    pdf.multi_cell(190, 5, cab[11] if cab[11] else "No especificado")
+
+    # Guardar PDF
+    pdf.output(filename)
+    messagebox.showinfo("Éxito", f"PDF guardado en {filename}")
+
+def _generar_pdf_en_ruta(self, cotizacion_id, pdf_path):
+    """Versión interna para generar PDF sin diálogo de guardado"""
+    db = Database()
+    db.connect()
+    db.execute('''
+        SELECT c.*, p.nombre as proyecto_nombre, cl.nombre as cliente_nombre,
+               cl.contacto, cl.direccion, cl.email
+        FROM cotizaciones c
+        JOIN proyectos p ON c.proyecto_id = p.id
+        JOIN clientes cl ON p.cliente_id = cl.id
+        WHERE c.id = ?
+    ''', (cotizacion_id,))
+    cab = db.fetchone()
+    if not cab:
+        db.close()
+        return
+    
+    db.execute('''
+        SELECT descripcion, cantidad, precio_unitario, total
+        FROM items_cotizacion
+        WHERE cotizacion_id = ?
+    ''', (cotizacion_id,))
+    items = db.fetchall()
+    db.close()
+
+    pdf = FPDF()
+    pdf.add_page()
+    
+    # Configurar fuente
+    pdf.set_font('Arial', 'B', 16)
+    pdf.cell(190, 10, 'COTIZACIÓN', ln=True, align='C')
+    pdf.ln(5)
+
+    # Información de la cotización
+    pdf.set_font('Arial', '', 11)
+    pdf.cell(190, 6, f"Número: {cab[2]}", ln=True)
+    pdf.cell(190, 6, f"Fecha: {cab[3]}", ln=True)
+    pdf.cell(190, 6, f"Válida hasta: {cab[4]}", ln=True)
+    pdf.ln(5)
+
+    # Información del cliente
+    pdf.set_font('Arial', 'B', 12)
+    pdf.cell(190, 8, 'Cliente:', ln=True)
+    pdf.set_font('Arial', '', 11)
+    pdf.cell(190, 6, f"{cab[20]}", ln=True)  # cliente_nombre
+    pdf.cell(190, 6, f"Contacto: {cab[21] if cab[21] else 'No especificado'}", ln=True)
+    pdf.cell(190, 6, f"Dirección: {cab[22] if cab[22] else 'No especificado'}", ln=True)
+    pdf.cell(190, 6, f"Email: {cab[23] if cab[23] else 'No especificado'}", ln=True)
+    pdf.ln(5)
+
+    # Alcance técnico
+    pdf.set_font('Arial', 'B', 12)
+    pdf.cell(190, 8, 'Alcance Técnico:', ln=True)
+    pdf.set_font('Arial', '', 11)
+    pdf.multi_cell(190, 5, cab[5] if cab[5] else "No especificado")
+    pdf.ln(5)
+
+    # Tabla de items
+    pdf.set_font('Arial', 'B', 12)
+    pdf.cell(190, 8, 'Detalle de Precios:', ln=True)
+    pdf.ln(2)
+
+    # Encabezados de tabla
+    pdf.set_font('Arial', 'B', 10)
+    col_widths = [80, 20, 40, 40]
+    pdf.cell(col_widths[0], 7, 'Descripción', border=1, align='C')
+    pdf.cell(col_widths[1], 7, 'Cant.', border=1, align='C')
+    pdf.cell(col_widths[2], 7, 'P. Unitario (USD)', border=1, align='C')
+    pdf.cell(col_widths[3], 7, 'Total (USD)', border=1, align='C')
+    pdf.ln()
+
+    # Items
+    pdf.set_font('Arial', '', 9)
+    for it in items:
+        desc = it[0][:40] + '...' if len(it[0]) > 40 else it[0]
+        pdf.cell(col_widths[0], 6, desc, border=1)
+        pdf.cell(col_widths[1], 6, str(it[1]), border=1, align='C')
+        pdf.cell(col_widths[2], 6, f"${it[2]:,.2f}", border=1, align='R')
+        pdf.cell(col_widths[3], 6, f"${it[3]:,.2f}", border=1, align='R')
+        pdf.ln()
+
+    pdf.ln(5)
+    
+    # Total
+    pdf.set_font('Arial', 'B', 12)
+    pdf.cell(190, 8, f"TOTAL: ${cab[17]:,.2f} USD", ln=True, align='R')
+    pdf.ln(5)
+
+    # Condiciones
+    pdf.set_font('Arial', 'B', 10)
+    pdf.cell(190, 6, 'Condiciones de Entrega y Pago:', ln=True)
+    pdf.set_font('Arial', '', 9)
+    pdf.multi_cell(190, 5, cab[9] if cab[9] else "No especificado")
+    pdf.ln(2)
+
+    pdf.set_font('Arial', 'B', 10)
+    pdf.cell(190, 6, 'Garantía:', ln=True)
+    pdf.set_font('Arial', '', 9)
+    pdf.multi_cell(190, 5, cab[11] if cab[11] else "No especificado")
+
+    pdf.output(pdf_path)
